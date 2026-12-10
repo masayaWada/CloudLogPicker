@@ -1,0 +1,38 @@
+# Python / tooling
+__pycache__/
+*.py[cod]
+.venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+*.egg-info/
+# Build output
+build/
+dist/
+*.spec.bak
+# Runtime data (never commit)
+settings.json
+*.db
+*.db-wal
+*.db-shm
+*.db.*.bak
+diagnostics/
+.cloudlogpicker-work/
+*.part
+CloudLogPicker-diagnostics*.zip
+# Retrieved logs / outputs
+*.log.gz
+*.parquet
+PT1H.json
+*.manifest.json
+*.parse_errors.txt
+# Credentials / secrets
+.env
+.env.*
+.aws/
+.azure/
+*.pem
+*.pfx
+# OS
+.DS_Store
+Thumbs.db

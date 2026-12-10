@@ -1,0 +1,83 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "cloudlogpicker"
+version = "0.1.0.dev0"
+description = "Pick the logs you need. Desktop tool to retrieve AWS/Azure WAF and flow logs from S3/Blob storage."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.12,<3.13"
+classifiers = [
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: Microsoft :: Windows :: Windows 11",
+  "Programming Language :: Python :: 3.12",
+]
+dependencies = [
+  "PySide6-Essentials>=6.8",
+  "boto3[crt]>=1.41.0",
+  "azure-identity>=1.19",
+  "azure-mgmt-resource>=26.0",
+  "azure-mgmt-resource-subscriptions>=1.0",
+  "azure-mgmt-network>=28.0",
+  "azure-mgmt-storage>=21.2",
+  "azure-mgmt-monitor>=6.0,<7",  # 7.0 removed diagnostic_settings operations (checked 2026-12-07)
+  "azure-mgmt-cdn>=13.1",
+  "azure-mgmt-frontdoor>=1.2",
+  "azure-storage-blob>=12.24",
+  "pyarrow>=18.0",
+  "ijson>=3.3",
+]
+
+[project.scripts]
+cloudlogpicker = "cloudlogpicker.__main__:main"
+
+[dependency-groups]
+dev = [
+  "pytest>=8.3",
+  "pytest-qt>=4.4",
+  "ruff>=0.8",
+  "mypy>=1.13",
+  "boto3-stubs[s3,sts,ec2,wafv2]>=1.41.0",
+]
+build = [
+  "pyinstaller>=6.11",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/cloudlogpicker"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "."]
+addopts = "-q"
+markers = [
+  "ui: GUI tests using offscreen Qt",
+  "live: requires real cloud credentials (never run in CI)",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF"]
+ignore = ["S101", "RUF001", "RUF002", "RUF003", "SIM105"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S", "B011", "B017", "RUF059", "E501"]
+"tools/**" = ["E501"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+ignore_missing_imports = true
+packages = ["cloudlogpicker"]
+mypy_path = "src"
+
+[[tool.mypy.overrides]]
+module = ["cloudlogpicker.ui.*"]
+# UI callbacks use the `lambda: (a(), b())` idiom for short multi-step slots.
+disable_error_code = ["func-returns-value"]

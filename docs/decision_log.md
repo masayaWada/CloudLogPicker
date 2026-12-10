@@ -1,0 +1,34 @@
+# 実装判断ログ（Decision log）
+
+確定要件（docs/01, 07）を変更していない。以下は設計案の具体化・実装上の選択。
+
+| 日付 | 判断 | 理由・出典 |
+|---|---|---|
+| 2026-12-07 | Python 3.12 + PySide6-Essentials 6.12 + uv（`uv.lock` で固定） | docs/02 の設計案。Essentials で WebEngine 等の不要モジュールを除外し配布サイズとライセンス面を縮小 |
+| 2026-12-07 | `azure-mgmt-monitor>=6,<7` に固定 | 7.0.0 で `diagnostic_settings` 操作が存在しないことを実際に import して確認。WAF の診断設定参照に必要 |
+| 2026-12-07 | `azure-mgmt-resource-subscriptions` を追加 | azure-mgmt-resource 26 では SubscriptionClient が分離（import で確認） |
+| 2026-12-07 | パス形式（VPC/WAF/NSG/リソースログ） | R03, R05, R08, R11 を 2026-12-07 に確認。VPC ファイル名 `<acct>_vpcflowlogs_<region>_<flid>_YYYYMMDDTHHmmZ_<hash>`、WAF `AWSLogs/<acct>/WAFLogs/<Region>/<acl>/YYYY/MM/dd/HH/mm/`、Azure `.../y=/m=/d=/h=/m=00/[macAddress=]/PT1H.json` |
+| 2026-12-07 | 期間内判定はファイル名時刻（AWS）/パス時刻（Azure）で探索単位を判定し LastModified は使わない | docs/03 §2, §7 |
+| 2026-12-07 | VNet tuple は ms、NSG tuple は秒として検証（桁で単位不一致を検出し隔離） | R09 例 `1663146003599`（13桁）、R08 例 `1487282421`（10桁）からの推定。V-AZ-VNET-TS |
+| 2026-12-07 | Azure JSON は records オブジェクト/JSON Lines を自動判別し入力形式のまま出力。混在は統合停止 | R11 の記述が両義的（"JSON object with records" と 1行1イベントの例）。V-AZ-JSON-FORMAT |
+| 2026-12-07 | WAF JSONL・VPC TXT・JSON Lines は採用行を元のバイト列のまま出力。records 形式は ijson で Decimal を保持し数値表記を変えずに再直列化 | 「値を変換しない」要件。records 形式では空白・改行のみ変わる（値・キー順は保持）。重複キーは保持できない（既知制約） |
+| 2026-12-07 | 抽出後に空になった NSG rule/MAC・VNet flow/flowGroup は除去、レコード自体も除去 | docs/03 §5「抽出後空の枝を除く処理は構造保持に必要な範囲」 |
+| 2026-12-07 | VPC 時刻が `-` 等で解析不能な行（NODATA/SKIPDATA 含む）は隔離ファイルへ、ジョブは PARSE_ERROR | 「解析できないデータを黙って捨てない」「正常完了扱いにしない」 |
+| 2026-12-07 | 再探索は 1 回（`MAX_RECONCILE_ROUNDS=1`）。超えて変化が続けば PARTIAL_FAILED(SOURCE_STILL_CHANGING) | docs/07 設計案（初期1回） |
+| 2026-12-07 | 取得中の ETag 変化は失敗扱いせず CHANGED とし再探索で再取得。未取得が残れば出力しない | F15、無言の欠落防止 |
+| 2026-12-07 | 停止/失敗/承認待ちジョブは実行枠を解放、再開はキュー末尾へ。承認後はキュー位置を維持 | docs/07 キュー設計案 |
+| 2026-12-07 | 容量：同一ボリュームは W+O+T+M、別ボリュームは個別。ボリュームは `st_dev` で識別。統合の展開倍率は保守的値（AWS gzip 12倍、Azure 1.2倍）で「不確実」表示 | docs/02 §5。V-CAPACITY |
+| 2026-12-07 | 推定時間の初期値 10 MB/s・30 MB/s 処理、実測サンプル（performance_samples）で更新、低信頼表示 | docs/02 §5 |
+| 2026-12-07 | RAW ZIP：既圧縮（.gz/.parquet）は STORED、その他 DEFLATED、ZIP64 強制。Windows 禁止文字・予約名を含む key は %XX エンコードし manifest に対応表を記録 | docs/02 §6, docs/05 §3 |
+| 2026-12-07 | 出力は一時名→`os.link`(POSIX)/`os.rename`(Windows) で上書きせず確定 | 上書き禁止要件 |
+| 2026-12-07 | AssumeRole は botocore `DeferredRefreshableCredentials` を Session に設定（DurationSeconds=3600） | Context7 で botocore の RefreshableCredentials 仕様を確認。private 属性利用のため V-AWS-REFRESH |
+| 2026-12-07 | CLI 実行は絶対パスの PATH エントリのみ探索、引数は許可文字のみ（az.cmd のバッチ引数注入対策）、shell 不使用 | docs/05 §2 |
+| 2026-12-07 | 単一起動は QLocalServer（ユーザー名ハッシュ＋UserAccessOption） | F23 |
+| 2026-12-07 | 配布は PyInstaller one-folder（単一EXEにしない） | Qt LGPL の DLL 差替要件を満たしやすい形を優先。V-PKG-LGPL |
+| 2026-12-07 | 更新確認は `GITHUB_REPO=None`（無効）を既定。owner 確定後に設定 | owner 未確定（docs/07） |
+| 2026-12-07 | `--demo` モードは合成データの MemoryObjectStore を使い、画面上部に常時 DEMO 表示。DB も別ファイル | 「無印の mock 成功を本番に出さない」 |
+| 2026-12-07 | GitHub Actions は commit SHA で固定（checkout v7.0.1、setup-uv v10.4.2、upload-artifact v7.0.2） | docs/05 §6 Actions 固定。`gh api` で SHA を取得 |
+| 2026-12-10 | ビルドスクリプトは self-test を `Start-Process`＋`WaitForExit(120000)` で待ち、各 native コマンドの終了コードを検査。self-test は例外を外に出さず JSON＋exit 1 | windowed EXE は `&` で待たれず、未捕捉例外ではブートローダーのダイアログで停止する（Win11 開発機で再現） |
+| 2026-12-10 | 一覧表は列幅を内容に合わせ（最大 360px、最終列は伸縮）、全セルに全文ツールチップ。履歴の終了日時は JST 表示 | 期間・ログ種別が省略され全文を確認できなかった。他画面の JST 表記と統一（Windows 目視で発見） |
+| 2026-12-10 | サイドバーと表の選択表示をスタイルシートで統一（フォーカス枠・Windows 11 の選択インジケーターを無効化） | 文字が枠に接する・セルごとに縦線が出る見た目の不整合 |
+| 2026-12-10 | 著作権者名は "Wada Masaya"、更新確認の参照先は `masayaWada/CloudLogPicker` | ユーザー決定（著作権者名）。参照先は git リモートと一致。リポジトリは現在非公開のため、公開・Release 作成までは確認失敗の表示になる（起動は継続） |
