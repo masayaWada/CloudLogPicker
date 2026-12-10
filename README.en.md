@@ -8,8 +8,8 @@ CloudLogPicker is a local Windows 11 (x64) desktop application that retrieves ex
 AWS / Azure WAF and network flow logs from S3 / Azure Blob Storage for the correct target and
 period. It is **not** a log analytics tool, collection platform or web service.
 
-> **Status: pre-release / under development (0.1.0.dev0).** Not yet verified on Windows or
-> against real cloud environments. See [docs/implementation_status.md](docs/implementation_status.md)
+> **Status: initial release (0.1.0).** Startup, screens and demo jobs were checked on Windows 11; it has
+> **not** been verified against real cloud environments (AWS/Azure). Downloads: [Releases](https://github.com/masayaWada/CloudLogPicker/releases). See [docs/implementation_status.md](docs/implementation_status.md)
 > for what is implemented, tested and still unverified.
 
 ## Supported logs

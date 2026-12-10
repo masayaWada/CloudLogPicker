@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "cloudlogpicker"
-version = "0.1.0.dev0"
+version = "0.1.0"
 description = "Pick the logs you need. Desktop tool to retrieve AWS/Azure WAF and flow logs from S3/Blob storage."
 readme = "README.md"
 license = { text = "MIT" }

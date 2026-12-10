@@ -53,7 +53,7 @@
 | F21 UI | 🟡 | 左ナビ、日英、ライト/ダーク/OS追従（再起動不要） | test_i18n, test_ui。Windows で日英・テーマ・DPI 125/150% を目視済み。🔎 スクリーンリーダー |
 | F22 通知 | 🟡 | QSystemTrayIcon 通知・トレイ格納・ツールチップ進捗 | 完了通知の表示を Windows で確認（Python から起動のため送信元は「Python」表示）。EXE（--demo）を UI Automation で操作し、実行中に閉じる→プロセス継続・ウィンドウ非表示（トレイ格納）→ジョブ完了・出力生成→再起動で既存ウィンドウ復帰→アイドル時に閉じると終了、を確認。🔎 EXE からの通知表示と送信元名（検証時は Python 起動でも通知が出ず、OS 側で通知が抑止されていたため判定不能）、トレイアイコンの表示（Win11 の折りたたみ領域内は UI Automation で見えない） |
 | F23 起動制御 | ✅/🔎 | QLocalServer（ユーザー単位名）で多重起動禁止・既存画面復元 | test_ui（macOS）。🔎 Windows 実機 |
-| F24 更新 | ✅/🔎 | GitHub Releases メタデータのみ、SemVer、プレリリース既定除外、失敗時起動継続 | test_diagnostics_update。参照先は `masayaWada/CloudLogPicker`（2026-12-10 設定）。リポジトリが非公開かつ Release 未作成の間は API が 404 を返し「更新を確認できませんでした」と表示される（起動は継続） |
+| F24 更新 | ✅/🔎 | GitHub Releases メタデータのみ、SemVer、プレリリース既定除外、失敗時起動継続 | test_diagnostics_update。参照先は `masayaWada/CloudLogPicker`（2026-12-10 設定、同日公開・v0.1.0 Release 作成）。版数は SemVer の `0.1.0`（`0.1.0.dev0` は SemVer として解釈できず更新通知が出ないため 0.1.0 で正式化） |
 | F25 診断 | ✅ | allowlist 構造化イベント、マスキング、10MB×5、内容確認後 ZIP | test_diagnostics_update |
 
 ## テスト計画（docs/06）対応

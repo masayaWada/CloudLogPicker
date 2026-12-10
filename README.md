@@ -7,7 +7,8 @@
 CloudLogPicker は、AWS S3・Azure Blob Storage に保存済みの WAF/ネットワークフローログを、正しい対象と期間で
 取得する Windows 11 (x64) 向けローカルデスクトップアプリです。ログ分析ツール・収集基盤・Webサービスではありません。
 
-> **状態：開発中のプレリリース（0.1.0.dev0）。** Windows 実機・実クラウド環境では未検証です。
+> **状態：初期リリース（0.1.0）。** Windows 11 実機での起動・画面・デモジョブは確認済みですが、実クラウド環境（AWS/Azure）での検証は未実施です。
+> 配布物は [Releases](https://github.com/masayaWada/CloudLogPicker/releases) から入手できます。
 > 実装済み・テスト済み・未検証の範囲は [docs/implementation_status.md](docs/implementation_status.md) を参照してください。
 
 ## 対象ログ
