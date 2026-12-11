@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (
 
 from cloudlogpicker.application.runner import Preflight
 from cloudlogpicker.domain.errors import CloudLogPickerError, ErrorCode
-from cloudlogpicker.domain.models import JobState
+from cloudlogpicker.domain.models import JobState, OutputMode
 from cloudlogpicker.domain.timeutil import utc_to_jst
 from cloudlogpicker.storage.repository import JobRecord
 from cloudlogpicker.ui.controller import AppController
@@ -31,6 +31,7 @@ from cloudlogpicker.ui.i18n import format_bytes, format_duration
 from cloudlogpicker.ui.pages.common import fill_row, fit_columns, show_error, title
 
 STAGES = ["DISCOVERING", "PREFLIGHT", "DOWNLOADING", "RECONCILING", "PROCESSING", "VERIFYING"]
+STAGES_EXCEL = ["DISCOVERING", "PREFLIGHT", "DOWNLOADING", "RECONCILING", "PROCESSING", "EXPORTING", "VERIFYING"]
 
 log = logging.getLogger(__name__)
 
@@ -145,7 +146,8 @@ class JobsPage(QWidget):
             return
         running = self.ctl.manager.running_job_id == jid
         stage_txt = " → ".join(
-            f"[{self.t('state.' + s)}]" if s == j.state.value else self.t("state." + s) for s in STAGES
+            f"[{self.t('state.' + s)}]" if s == j.state.value else self.t("state." + s)
+            for s in (STAGES_EXCEL if j.spec.excel_output and j.spec.output_mode is OutputMode.MERGED else STAGES)
         )
         self.stage.setText(f"{self.t('label.state')}: {self.t('state.' + j.state.value)}\n{stage_txt}")
         if running:

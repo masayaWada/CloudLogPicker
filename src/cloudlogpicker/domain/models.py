@@ -72,6 +72,7 @@ class JobState(StrEnum):
     RETRYING = "RETRYING"
     RECONCILING = "RECONCILING"
     PROCESSING = "PROCESSING"
+    EXPORTING = "EXPORTING"  # optional Excel view of merged output
     VERIFYING = "VERIFYING"
     PAUSED = "PAUSED"
     PARTIAL_FAILED = "PARTIAL_FAILED"
@@ -103,6 +104,7 @@ ACTIVE_STATES = frozenset(
         JobState.RETRYING,
         JobState.RECONCILING,
         JobState.PROCESSING,
+        JobState.EXPORTING,
         JobState.VERIFYING,
     }
 )
@@ -140,7 +142,10 @@ TRANSITIONS: dict[JobState, frozenset[JobState]] = {
     JobState.RECONCILING: frozenset(
         {JobState.DOWNLOADING, JobState.PROCESSING, JobState.PARTIAL_FAILED, JobState.PREFLIGHT}
     ),
-    JobState.PROCESSING: frozenset({JobState.VERIFYING, JobState.PARSE_ERROR, JobState.PAUSED, JobState.NO_RECORDS}),
+    JobState.PROCESSING: frozenset(
+        {JobState.EXPORTING, JobState.VERIFYING, JobState.PARSE_ERROR, JobState.PAUSED, JobState.NO_RECORDS}
+    ),
+    JobState.EXPORTING: frozenset({JobState.VERIFYING, JobState.PARSE_ERROR, JobState.PAUSED}),
     JobState.VERIFYING: frozenset({JobState.COMPLETED, JobState.FAILED}),
     JobState.PAUSED: frozenset({JobState.QUEUED}),
     JobState.PARTIAL_FAILED: frozenset({JobState.QUEUED}),
@@ -277,6 +282,7 @@ class JobSpec:
     azure_tenant_id: str | None = None
     azure_subscription_id: str | None = None
     target_label: str = ""  # human readable target (resource name) for naming/history
+    excel_output: bool = False  # MERGED only: also write a formatted .xlsx view (2026-12-11)
     extra: dict[str, Any] = field(default_factory=dict)
 
     @property
@@ -322,6 +328,7 @@ class JobSpec:
             azure_tenant_id=d.get("azure_tenant_id"),
             azure_subscription_id=d.get("azure_subscription_id"),
             target_label=d.get("target_label", ""),
+            excel_output=bool(d.get("excel_output", False)),
             extra=dict(d.get("extra") or {}),
         )
 

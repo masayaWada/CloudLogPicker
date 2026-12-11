@@ -201,6 +201,61 @@ def test_jst_timestamp_keeps_unparseable_values_visible():
     assert format_jst_timestamp("2026-12-09T15:00:00") == "2026-12-09T15:00:00"  # naive: no guessing
 
 
+def _fill_demo_form(page, qtbot, out: Path) -> None:
+    page.aws_account.setText("123456789012")
+    page._search()
+    _wait_candidates(qtbot, page)
+    page.candidates.setCurrentRow(0)
+    now = datetime.now()
+    page.start.setDateTime(QDateTime(now - timedelta(hours=2)))
+    page.end.setDateTime(QDateTime(now - timedelta(hours=1)))
+    page.out_dir.setText(str(out))
+
+
+def test_excel_option_only_for_merged_output(win, qtbot, tmp_path):
+    page = win.retrieve
+    assert not page.out_excel.isEnabled() and not page.out_excel.isChecked()
+    page.out_merged.setChecked(True)
+    assert page.out_excel.isEnabled()
+    page.out_excel.setChecked(True)
+    out = tmp_path / "out"
+    out.mkdir()
+    _fill_demo_form(page, qtbot, out)
+    assert page.build_spec().excel_output is True
+    page.out_zip.setChecked(True)
+    assert not page.out_excel.isEnabled() and not page.out_excel.isChecked()
+    assert page.build_spec().excel_output is False
+
+
+def test_excel_option_restored_from_history(win, tmp_path):
+    from dataclasses import replace
+
+    from cloudlogpicker.domain.models import OutputMode
+    from tests.conftest import make_spec
+
+    spec = replace(make_spec(tmp_path, output_mode=OutputMode.MERGED), excel_output=True)
+    jid = win.ctl.repo.create(spec)
+    win.ctl.repo.set_state(jid, JobState.COMPLETED)
+    win.history.reload()
+    win.history.table.selectRow(0)
+    win.history._restore()
+    assert win.retrieve.out_merged.isChecked() and win.retrieve.out_excel.isChecked()
+
+
+def test_end_to_end_demo_merged_job_with_excel(win, qtbot, tmp_path):
+    page = win.retrieve
+    out = tmp_path / "out"
+    out.mkdir()
+    page.out_merged.setChecked(True)
+    page.out_excel.setChecked(True)
+    _fill_demo_form(page, qtbot, out)
+    page.submit_btn.click()
+    qtbot.waitUntil(lambda: any(j.state.is_terminal for j in win.ctl.repo.list_all()), timeout=20000)
+    job = win.ctl.repo.list_all()[0]
+    assert job.state is JobState.COMPLETED, (job.state, job.error_code)
+    assert list(out.glob("*.xlsx")) and list(out.glob("*.txt"))
+
+
 def test_unexpected_error_in_job_action_is_shown_not_swallowed(win, qtbot, tmp_path, monkeypatch):
     """Regression: a non-domain exception in a button handler vanished under pythonw (no stderr)."""
     jid = _completed_job(win, tmp_path)

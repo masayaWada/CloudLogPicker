@@ -392,6 +392,116 @@ def test_long_hive_keys_with_prefix_complete_and_keep_key_in_zip(tmp_path, repo,
         assert zf.read(key) == data
 
 
+# ---------------------------------------------------------------- optional Excel output (2026-12-11)
+def _excel_spec(tmp_path, **kw):
+    from dataclasses import replace
+
+    return replace(make_spec(tmp_path, output_mode=OutputMode.MERGED), excel_output=True, **kw)
+
+
+def test_merged_with_excel_writes_xlsx_and_records_it_in_manifest(tmp_path, repo, store):
+    import openpyxl
+
+    fill_vpc(store)
+    spec = _excel_spec(tmp_path)
+    jid = repo.create(spec)
+    events = []
+    assert runner(repo, store, events=lambda j, k, d: events.append((k, d))).run(jid, CancelToken()) is (
+        JobState.COMPLETED
+    )
+    out = Path(spec.output_dir)
+    states = [d["state"] for k, d in events if k == "state"]
+    assert states.index("PROCESSING") < states.index("EXPORTING") < states.index("VERIFYING")
+    wb = openpyxl.load_workbook(out / "result.xlsx")
+    assert wb["data_1"].max_row == 2  # header + the single in-period record (same as result.txt)
+    m = json.loads((out / "result.manifest.json").read_text())
+    xl = [o for o in m["outputs"] if o.get("kind") == "excel"]
+    assert xl and xl[0]["name"] == "result.xlsx"
+    assert xl[0]["sha256"] == hashlib.sha256((out / "result.xlsx").read_bytes()).hexdigest()
+    assert xl[0]["rows"] == 1 and xl[0]["sheets"] == 1
+    assert (out / "result.txt").exists()  # merged original is still produced
+    assert not list(out.glob(".*.tmp")) and not list(out.glob("*.tmp"))
+
+
+def test_excel_flag_is_ignored_for_raw_zip(tmp_path, repo, store):
+    from dataclasses import replace
+
+    fill_vpc(store)
+    spec = replace(make_spec(tmp_path), excel_output=True)
+    jid = repo.create(spec)
+    assert runner(repo, store).run(jid, CancelToken()) is JobState.COMPLETED
+    assert not list(Path(spec.output_dir).glob("*.xlsx"))
+
+
+def test_excel_failure_keeps_merged_output_and_is_visible(tmp_path, repo, store, monkeypatch):
+    import cloudlogpicker.application.runner as runner_mod
+    from cloudlogpicker.processors.excel import ExcelLimitError
+
+    def boom(*a, **k):
+        raise ExcelLimitError("too many columns")
+
+    monkeypatch.setattr(runner_mod, "export_excel", boom)
+    fill_vpc(store)
+    spec = _excel_spec(tmp_path)
+    jid = repo.create(spec)
+    assert runner(repo, store).run(jid, CancelToken()) is JobState.COMPLETED
+    out = Path(spec.output_dir)
+    assert (out / "result.txt").exists() and not list(out.glob("*.xlsx"))
+    assert repo.get(jid).error_code == ErrorCode.EXCEL_EXPORT_FAILED.value
+    m = json.loads((out / "result.manifest.json").read_text())
+    assert any(e["code"] == "EXCEL_EXPORT_FAILED" for e in m["errors"])
+
+
+def test_excel_not_written_when_no_records(tmp_path, repo, store):
+    store.put(vpc_key(utc(2026, 12, 1, 0, 55)), vpc_gz([]))
+    spec = _excel_spec(tmp_path)
+    jid = repo.create(spec)
+    assert runner(repo, store).run(jid, CancelToken()) is JobState.NO_RECORDS
+    assert not list(Path(spec.output_dir).glob("*.xlsx"))
+
+
+def test_cancel_during_excel_leaves_no_partial_workbook(tmp_path, repo, store, monkeypatch):
+    import cloudlogpicker.application.runner as runner_mod
+
+    tok = CancelToken()
+    real = runner_mod.export_excel
+
+    def cancel_then_export(*a, **k):
+        tok.set("cancel")
+        return real(*a, **k)
+
+    monkeypatch.setattr(runner_mod, "export_excel", cancel_then_export)
+    fill_vpc(store)
+    spec = _excel_spec(tmp_path)
+    jid = repo.create(spec)
+    assert runner(repo, store).run(jid, tok) is JobState.CANCELED
+    out = Path(spec.output_dir)
+    assert not list(out.glob("*.xlsx")) and not list(out.glob("*.txt"))
+
+
+def test_existing_xlsx_is_never_overwritten(tmp_path, repo, store):
+    fill_vpc(store)
+    spec = _excel_spec(tmp_path)
+    (Path(spec.output_dir) / "result.xlsx").write_text("pre-existing")
+    jid = repo.create(spec)
+    assert runner(repo, store).run(jid, CancelToken()) is JobState.COMPLETED
+    out = Path(spec.output_dir)
+    assert (out / "result.xlsx").read_text() == "pre-existing"
+    assert (out / "result (2).xlsx").exists() and (out / "result (2).txt").exists()
+
+
+def test_jobspec_excel_flag_round_trip_and_old_specs_default_false(tmp_path):
+    from dataclasses import replace
+
+    from cloudlogpicker.domain.models import JobSpec
+
+    spec = replace(make_spec(tmp_path, output_mode=OutputMode.MERGED), excel_output=True)
+    assert JobSpec.from_json_dict(spec.to_json_dict()).excel_output is True
+    old = spec.to_json_dict()
+    del old["excel_output"]
+    assert JobSpec.from_json_dict(old).excel_output is False
+
+
 def test_cancel_paused_job_with_read_only_workspace(tmp_path, repo, store):
     """Regression (2026-12-11): OneDrive marked the workspace folder read-only; cancel of a
     recovered/paused job failed silently and the job stayed PAUSED."""

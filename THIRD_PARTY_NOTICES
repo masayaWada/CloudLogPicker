@@ -79,3 +79,5 @@ separate replaceable DLLs in the one-folder distribution. Source: https://code.q
     https://github.com/python/typing_extensions/issues
 - urllib3 2.8.0 — MIT
     https://github.com/urllib3/urllib3/blob/main/CHANGES.rst
+- xlsxwriter 3.3.5 — BSD-2-Clause
+    https://github.com/jmcnamara/XlsxWriter

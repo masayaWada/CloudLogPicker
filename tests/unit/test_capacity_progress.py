@@ -83,3 +83,44 @@ def test_estimate_uses_samples():
     fast = estimate_time(10**9, 10, OutputMode.RAW_ZIP, [(10**9, 1, 1000)] * 3, [(10**9, 1, 1000)] * 3)
     assert slow.seconds > fast.seconds and not fast.low_confidence
     assert estimate_time(1, 1, OutputMode.MERGED).low_confidence
+
+
+def _merged_plan(tmp_path, excel, same=True):
+    return estimate_capacity(
+        log_type=LogType.AWS_VPC_FLOW,
+        output_mode=OutputMode.MERGED,
+        remaining_source_bytes=1000,
+        total_source_bytes=1000,
+        file_count=1,
+        workspace=tmp_path / "w",
+        output_dir=tmp_path / "o",
+        margin_bytes=0,
+        margin_ratio=0.0,
+        free_space=lambda p: 10**12,
+        vol_id=(lambda p: 1) if same else (lambda p: 1 if "w" in p.name else 2),
+        excel=excel,
+    )
+
+
+def test_excel_adds_scratch_on_workspace_and_xlsx_on_output(tmp_path: Path):
+    from cloudlogpicker.services.capacity import EXCEL_SCRATCH_RATIO, MERGED_EXPANSION, XLSX_RATIO
+
+    merged = int(1000 * MERGED_EXPANSION[LogType.AWS_VPC_FLOW])
+    base = _merged_plan(tmp_path, excel=False, same=False)
+    xl = _merged_plan(tmp_path, excel=True, same=False)
+    assert xl.volumes[0].required - base.volumes[0].required == int(merged * EXCEL_SCRATCH_RATIO)  # workspace
+    assert xl.volumes[1].required - base.volumes[1].required == int(merged * XLSX_RATIO)  # output
+    same = _merged_plan(tmp_path, excel=True)
+    assert same.volumes[0].required == _merged_plan(tmp_path, excel=False).volumes[0].required + int(
+        merged * (EXCEL_SCRATCH_RATIO + XLSX_RATIO)
+    )
+    assert EXCEL_SCRATCH_RATIO >= 16 and XLSX_RATIO >= 0.8  # measured 2026-12-11: 15.8x / 0.78x
+
+
+def test_excel_time_is_added_to_estimate():
+    from cloudlogpicker.services.estimate import DEFAULT_EXCEL_BPS
+
+    base = estimate_time(10**6, 1, OutputMode.MERGED)
+    xl = estimate_time(10**6, 1, OutputMode.MERGED, excel_merged_bytes=12 * 10**6)
+    assert abs((xl.seconds - base.seconds) - 12 * 10**6 / DEFAULT_EXCEL_BPS) < 1e-6
+    assert xl.low_confidence

@@ -27,6 +27,10 @@ MERGED_EXPANSION: dict[LogType, float] = {
     LogType.AZURE_FRONTDOOR_WAF: 1.2,
 }
 ZIP_OVERHEAD_PER_FILE = 512  # local+central headers, zip64 extra, generous
+# Optional Excel view (2026-12-11, measured on 270k VPC rows: scratch peak 15.8x, xlsx 0.78x of merged).
+# Scratch = XlsxWriter constant_memory temp XML in the workspace; the .xlsx is built in the output dir.
+EXCEL_SCRATCH_RATIO = 16.0
+XLSX_RATIO = 1.0
 
 
 def needs_warning(total_bytes: int, estimated_seconds: float) -> bool:
@@ -99,6 +103,7 @@ def estimate_capacity(
     margin_ratio: float,
     free_space: Callable[[Path], int] | None = None,
     vol_id: Callable[[Path], int] = volume_id,
+    excel: bool = False,
 ) -> CapacityPlan:
     """Compute per-volume requirements.
 
@@ -113,9 +118,13 @@ def estimate_capacity(
         o = total_source_bytes + file_count * ZIP_OVERHEAD_PER_FILE + 65_536
         t = 0  # zip written once as temp name in output dir, then renamed
     else:
-        o = int(total_source_bytes * MERGED_EXPANSION[log_type])
+        merged = int(total_source_bytes * MERGED_EXPANSION[log_type])
+        o = merged
         t = 0
         uncertain = True  # expansion factor not yet measured
+        if excel:
+            w += int(merged * EXCEL_SCRATCH_RATIO)
+            o += int(merged * XLSX_RATIO)
     m_out = margin_bytes + int(o * margin_ratio)
     m_work = margin_bytes + int(w * margin_ratio)
     ws_vol = vol_id(workspace)

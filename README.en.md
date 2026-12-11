@@ -38,6 +38,12 @@ period. It is **not** a log analytics tool, collection platform or web service.
     inside and an external `.sha256` for the ZIP itself.
   - *Merged* — original format/structure preserved; only records in the period are kept
     (VPC TXT/Parquet, WAF JSON Lines, Azure JSON). Unparseable data is quarantined, never dropped silently.
+  - *Also write Excel (.xlsx)* (Merged only, optional) — an additional workbook for viewing. Original values are
+    kept; `*_jst` columns show times in Japan time and `protocol_name` names protocol codes; frozen header with
+    filters; nested objects become `a.b` columns, arrays stay JSON text; a new sheet every 1,000,000 rows. The merged
+    file remains the original (values over Excel's 32,767-character cell limit are truncated and counted in the
+    `info` sheet and the manifest). Building it needs scratch space of about 16x the merged output in the workspace
+    (included in the preflight capacity check).
 - **Preflight**: object count, bytes, required/free disk per volume, estimated time.
   Insufficient space blocks the job. Confirmation is required at **≥ 1 GB or ≥ 30 minutes**.
 - **Jobs**: persistent FIFO queue, one running job, bounded parallel downloads (default 5),

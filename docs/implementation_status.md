@@ -52,7 +52,7 @@
 | F04 自動保存先 | ✅/🔎 | `providers/aws/discovery.py`, `providers/azure/discovery.py` | 非対応出力先・未設定・別サブスク・カテゴリ無効を区別。🔎 実APIレスポンス |
 | F05 手動保存先 | ✅/🔎 | `application/browse.py`, `discovery_service.manual_targets_from_store` | 削除済み対象のパス選択。🔎 VNetの実パス |
 | F06 取得期間 | ✅ | `domain/timeutil.py` | test_timeutil（JST/UTC、年跨ぎ、前後1単位、[S,E)） |
-| F07 出力方式 | ✅ | `processors/*`, `processors/rawzip.py` | test_processors, test_runner |
+| F07 出力方式 | ✅ | `processors/*`, `processors/rawzip.py`、任意の Excel 追加出力 `processors/excel.py`（2026-12-11） | test_processors, test_runner, test_excel_export（6種の展開・JST・プロトコル名・シート分割・文字数上限・列数上限・制御文字・数式文字列・キャンセル・容量不足）、test_ui。🔎 Excel の実データ（VPC 以外）・実機の Excel での表示確認 |
 | F08 事前確認 | ✅ | `JobRunner.preflight`, `services/capacity.py`, `services/estimate.py`, jobs画面 | test_capacity_progress, test_runner |
 | F09 容量判定 | ✅/🔎 | ボリューム別判定（st_dev）、実行中の再チェック、ENOSPC捕捉 | 同一/別ボリューム、開始前停止。🔎 Windowsのボリューム識別・ネットワークドライブ |
 | F10 警告 | ✅ | `needs_warning`（≥10^9 B OR ≥1800 s）、承認ダイアログ | 境界値、拒否時キャンセル・取得なし |

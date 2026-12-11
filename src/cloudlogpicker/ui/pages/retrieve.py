@@ -10,6 +10,7 @@ from PySide6.QtCore import QDateTime, Qt, Signal
 from PySide6.QtGui import QRegularExpressionValidator
 from PySide6.QtWidgets import (
     QButtonGroup,
+    QCheckBox,
     QComboBox,
     QDateTimeEdit,
     QFileDialog,
@@ -215,6 +216,10 @@ class RetrievePage(QWidget):
         orow.addWidget(self.out_merged)
         orow.addStretch()
         of.addRow(t("field.output_mode"), orow)
+        self.out_excel = QCheckBox(t("output.excel"))
+        self.out_excel.setToolTip(t("output.excel_note"))
+        self.out_excel.setEnabled(False)  # merged output only
+        of.addRow("", self.out_excel)
         self.output_note = QLabel(t("output.raw_zip_note"))
         self.output_note.setWordWrap(True)
         of.addRow(self.output_note)
@@ -320,7 +325,12 @@ class RetrievePage(QWidget):
         self.dest_label.setText(self.t("dest.none"))
 
     def _output_changed(self) -> None:
-        self.output_note.setText(self.t("output.raw_zip_note" if self.out_zip.isChecked() else "output.merged_note"))
+        merged = not self.out_zip.isChecked()
+        self.out_excel.setEnabled(merged)
+        if not merged:
+            self.out_excel.setChecked(False)
+        note = "output.merged_note" if merged else "output.raw_zip_note"
+        self.output_note.setText(self.t(note) + ("\n" + self.t("output.excel_note") if merged else ""))
 
     def _err(self, err: CloudLogPickerError) -> None:
         self.message.setText(error_text(self.ctl.i18n, err))
@@ -464,6 +474,7 @@ class RetrievePage(QWidget):
                 self.az_sub.clear()
                 self.az_sub.addItem(spec.azure_subscription_id, spec.azure_subscription_id)
         (self.out_zip if spec.output_mode is OutputMode.RAW_ZIP else self.out_merged).setChecked(True)
+        self.out_excel.setChecked(spec.output_mode is OutputMode.MERGED and spec.excel_output)
         self.out_dir.setText(spec.output_dir)
         self._reset_candidates()
         it = QListWidgetItem(self.t("dest.restored", dest=spec.destination.display()))
@@ -516,6 +527,7 @@ class RetrievePage(QWidget):
             azure_tenant_id=ctx.azure_tenant_id or None,
             azure_subscription_id=ctx.azure_subscription_id or None,
             target_label=self._target_label,
+            excel_output=self.out_excel.isEnabled() and self.out_excel.isChecked(),
         )
         base = self.basename.text().strip() or auto_basename(spec)
         validate_basename(base)

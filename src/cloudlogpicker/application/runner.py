@@ -25,13 +25,20 @@ from cloudlogpicker.domain.errors import (
     WorkspaceDeleteError,
 )
 from cloudlogpicker.domain.models import JobSpec, JobState, ObjectState, OutputMode, can_transition
-from cloudlogpicker.domain.timeutil import SearchWindow, search_window
+from cloudlogpicker.domain.timeutil import SearchWindow, search_window, utc_to_jst
 from cloudlogpicker.processors.base import Quarantine, SchemaMismatch
+from cloudlogpicker.processors.excel import ExcelResult, export_excel
 from cloudlogpicker.processors.rawzip import build_raw_zip
 from cloudlogpicker.processors.registry import merger_for
 from cloudlogpicker.processors.vpc_text import MissingTimeField
 from cloudlogpicker.providers.base import CancelToken, ObjectStore
-from cloudlogpicker.services.capacity import CapacityPlan, estimate_capacity, has_room, needs_warning
+from cloudlogpicker.services.capacity import (
+    MERGED_EXPANSION,
+    CapacityPlan,
+    estimate_capacity,
+    has_room,
+    needs_warning,
+)
 from cloudlogpicker.services.estimate import TimeEstimate, estimate_time
 from cloudlogpicker.services.hashing import sha256_file
 from cloudlogpicker.services.manifest import ManifestData, write_manifest
@@ -139,10 +146,16 @@ class JobRunner:
             margin_bytes=self.cfg.capacity_margin_bytes,
             margin_ratio=self.cfg.capacity_margin_ratio,
             free_space=self.cfg.free_space,
+            excel=spec.excel_output and spec.output_mode is OutputMode.MERGED,
         )
         dl = self.repo.perf_samples(spec.provider.value, spec.log_type.value, "download")
         pr = self.repo.perf_samples(spec.provider.value, spec.log_type.value, "process")
-        est = estimate_time(total, len(objs), spec.output_mode, dl, pr, spec.parallelism)
+        excel_bytes = (
+            int(total * MERGED_EXPANSION[spec.log_type])
+            if spec.excel_output and spec.output_mode is OutputMode.MERGED
+            else 0
+        )
+        est = estimate_time(total, len(objs), spec.output_mode, dl, pr, spec.parallelism, excel_bytes)
         return Preflight(len(objs), total, remaining, cap, est, needs_warning(total, est.seconds))
 
     # ------------------------------------------------------------------ main
@@ -568,7 +581,24 @@ class JobRunner:
             job_id, records_before=res.records_before, records_after=res.records_after, parse_errors=res.parse_errors
         )
         ext = res.output_ext
-        base = self._reserve_base(out_dir, spec.output_basename, [ext, ".manifest.json", ".parse_errors.txt"])
+        want_excel = spec.excel_output and res.records_after > 0
+        suffixes = [ext, ".manifest.json", ".parse_errors.txt"] + ([".xlsx"] if want_excel else [])
+        base = self._reserve_base(out_dir, spec.output_basename, suffixes)
+        excel: tuple[Path, ExcelResult] | None = None
+        excel_error: str | None = None
+        if want_excel:
+            excel, excel_error = self._excel(
+                job_id,
+                spec,
+                tmp_out,
+                ws,
+                out_dir / f".{base}.xlsx.{job_id}.tmp",
+                f"{base}{ext}",
+                res.records_after,
+                cancel,
+            )
+            if excel_error:
+                errors.append({"code": ErrorCode.EXCEL_EXPORT_FAILED.value, "detail": excel_error})
         if res.parse_errors:
             status = JobState.PARSE_ERROR
             errors.append(
@@ -591,6 +621,26 @@ class JobRunner:
             rename_no_overwrite(tmp_out, final)
             outputs.append({"name": final.name, "size": final.stat().st_size, "sha256": digest})
             self.repo.add_artifact(job_id, str(final), "merged", final.stat().st_size, digest)
+        warnings = set(res.warnings)
+        if excel is not None:
+            xtmp, xres = excel
+            xfinal = out_dir / f"{base}.xlsx"
+            xdigest = sha256_file(xtmp)
+            rename_no_overwrite(xtmp, xfinal)
+            outputs.append(
+                {
+                    "name": xfinal.name,
+                    "size": xfinal.stat().st_size,
+                    "sha256": xdigest,
+                    "kind": "excel",
+                    "rows": xres.rows,
+                    "sheets": xres.sheets,
+                    "truncated_cells": xres.truncated_cells,
+                }
+            )
+            self.repo.add_artifact(job_id, str(xfinal), "excel", xfinal.stat().st_size, xdigest)
+            if xres.truncated_cells:
+                warnings.add("excel_cells_truncated_full_values_in_merged_file")
         if quarantine.count:
             qf = out_dir / f"{base}.parse_errors.txt"
             rename_no_overwrite(quarantine.path, qf)
@@ -614,7 +664,7 @@ class JobRunner:
             ),
             outputs=outputs,
             errors=errors,
-            warnings=sorted(set(res.warnings)),
+            warnings=sorted(warnings),
             record_unit=res.record_unit,
         )
         mpath = out_dir / f"{base}.manifest.json"
@@ -624,10 +674,67 @@ class JobRunner:
         self.repo.add_artifact(job_id, str(mpath), "manifest", mpath.stat().st_size, sha256_file(mpath))
         if status is JobState.PARSE_ERROR:
             self._state(job_id, JobState.PARSE_ERROR, error_code=ErrorCode.PARSE_ERROR.value)
+        elif excel_error:
+            # Merged output is complete; the requested Excel view is not. Keep it visible.
+            self._state(job_id, status, error_code=ErrorCode.EXCEL_EXPORT_FAILED.value)
         else:
             self._state(job_id, status)
         self.events(job_id, "completed", {"output": str(final), "state": status.value})
         return status
+
+    def _excel(
+        self,
+        job_id: str,
+        spec: JobSpec,
+        merged: Path,
+        ws: Workspace,
+        tmp: Path,
+        merged_name: str,
+        records: int,
+        cancel: CancelToken,
+    ) -> tuple[tuple[Path, ExcelResult] | None, str | None]:
+        """Build the optional .xlsx as a temp name in the output dir (same-volume rename later);
+        XlsxWriter scratch stays in the workspace. Cancel/disk-full propagate; other failures are
+        returned (merged output is unaffected and the job stays visible as failed-Excel)."""
+        self._state(job_id, JobState.EXPORTING)
+        scratch = ws.path / "excel-scratch"
+        scratch.mkdir(exist_ok=True)
+        total = [0]
+
+        def on_total(n: int) -> None:
+            total[0] = n
+            self.progress.reset_totals(n, 1, 0, 0)
+            self.progress.begin(0)
+
+        def on_progress(n: int) -> None:
+            self.progress.add(0, n)
+
+        p = spec.period
+        info = {
+            "source": merged_name,
+            "period_jst": f"{utc_to_jst(p.start_utc):%Y/%m/%d %H:%M} - {utc_to_jst(p.end_utc):%Y/%m/%d %H:%M} (JST)",
+            "records": f"{records:,}",
+        }
+        try:
+            res = export_excel(
+                spec.log_type,
+                merged,
+                tmp,
+                tmpdir=scratch,
+                cancel=cancel,
+                on_progress=on_progress,
+                on_total=on_total,
+                info=info,
+            )
+        except (CanceledError, DiskFullError):
+            tmp.unlink(missing_ok=True)
+            raise
+        except Exception as exc:  # reported in manifest/job, never silently
+            log.warning("excel_export_failed", extra={"error_type": type(exc).__name__})
+            tmp.unlink(missing_ok=True)
+            return None, type(exc).__name__
+        self.progress.complete(0, total[0])
+        return (tmp, res), None
 
     def _parse_fail(self, job_id: str, window: SearchWindow, code: ErrorCode) -> JobState:
         self.repo.add_attempt(job_id, None, "process", 1, code.value, "merge not possible; use RAW ZIP")
