@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import QDateTime
+from PySide6.QtCore import QDateTime, Qt
 from PySide6.QtWidgets import QMessageBox
 
 from cloudlogpicker.domain.models import JobState, LogType
@@ -271,3 +271,23 @@ def test_unexpected_error_in_job_action_is_shown_not_swallowed(win, qtbot, tmp_p
     win.jobs.cancel_btn.click()
     assert len(shown) == 1
     assert win.ctl.i18n.tr("error.UNKNOWN") in shown[0]
+
+
+def test_search_error_is_shown_in_the_candidate_list(win, qtbot, monkeypatch):
+    """Regression (2026-12-11): an Azure search error was only written to the message label at the
+    bottom of the page; the candidate list just went empty, which looked like "nothing found"."""
+    from cloudlogpicker.domain.errors import AuthError
+
+    page = win.retrieve
+    page.aws_account.setText("123456789012")
+
+    def fail(ctx):
+        raise AuthError("azure authentication required")
+
+    monkeypatch.setattr(win.ctl.discovery, "auto_candidates", fail)
+    page._search()
+    _wait_candidates(qtbot, page)
+    shown = page.candidates.item(0)
+    assert win.ctl.i18n.tr("error.AUTH_REQUIRED") in shown.text()
+    assert not shown.flags() & Qt.ItemFlag.ItemIsSelectable
+    assert page.message.text()

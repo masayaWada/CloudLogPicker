@@ -51,9 +51,11 @@ def launch_login(status: AzCliStatus, tenant_id: str | None = None) -> Any:
 
 def credential(tenant_id: str | None = None, subscription_id: str | None = None) -> AzureCliCredential:
     kw: dict[str, Any] = {"process_timeout": 60}
+    # az rejects `get-access-token` with both --tenant and --subscription. The tenant pin wins; the
+    # subscription id is passed to every management client, and its tenant is the pinned one.
     if tenant_id:
         kw["tenant_id"] = validate_guid(tenant_id)
-    if subscription_id:
+    elif subscription_id:
         kw["subscription"] = validate_guid(subscription_id)
     return AzureCliCredential(**kw)
 

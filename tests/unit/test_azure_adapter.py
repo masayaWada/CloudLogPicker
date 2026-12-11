@@ -137,3 +137,25 @@ def test_az_login_skips_cli_subscription_selector(monkeypatch, tmp_path):
         (["login"], None, env),
         (["login", "--tenant", "00000000-0000-4000-8000-000000000001"], None, env),
     ]
+
+
+def test_cli_credential_never_passes_both_tenant_and_subscription(monkeypatch):
+    """Regression (2026-12-11): az 2.64 rejects `get-access-token` with both --tenant and --subscription
+    ("Please specify only one of subscription and tenant"), so every Azure call from the GUI (which
+    pins the subscription's tenant) failed as AUTH_REQUIRED. The tenant pin wins; the subscription is
+    still passed to each management client."""
+    from cloudlogpicker.providers.azure import auth
+
+    seen: list[dict] = []
+    monkeypatch.setattr(auth, "AzureCliCredential", lambda **kw: seen.append(kw))
+    tenant, sub = "00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002"
+    auth.credential(tenant, sub)
+    auth.credential(None, sub)
+    auth.credential(tenant, None)
+    auth.credential(None, None)
+    assert [{k: v for k, v in kw.items() if k != "process_timeout"} for kw in seen] == [
+        {"tenant_id": tenant},
+        {"subscription": sub},
+        {"tenant_id": tenant},
+        {},
+    ]

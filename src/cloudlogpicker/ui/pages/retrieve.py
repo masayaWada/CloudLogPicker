@@ -415,7 +415,11 @@ class RetrievePage(QWidget):
             )
 
     def _search_err(self, e: CloudLogPickerError) -> None:
+        # Show the error where the results would be, so a failed search never looks like "no results".
         self.candidates.clear()
+        it = QListWidgetItem(error_text(self.ctl.i18n, e))
+        it.setFlags(it.flags() & ~Qt.ItemFlag.ItemIsSelectable)
+        self.candidates.addItem(it)
         self._err(e)
 
     def _show_auto(self, items: list[DiscoveredDestination]) -> None:
