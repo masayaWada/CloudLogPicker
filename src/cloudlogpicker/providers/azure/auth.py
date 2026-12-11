@@ -43,7 +43,10 @@ def launch_login(status: AzCliStatus, tenant_id: str | None = None) -> Any:
     args = ["login"]
     if tenant_id:
         args += ["--tenant", validate_guid(tenant_id)]
-    return start_interactive(status.path, args)
+    # az 2.61+ asks "Select a subscription and tenant" after sign-in. The app selects the
+    # subscription itself and the child has no console input, so turn the selector off for this
+    # process only (environment override of `core.login_experience_v2`; user config untouched).
+    return start_interactive(status.path, args, env={"AZURE_CORE_LOGIN_EXPERIENCE_V2": "off"})
 
 
 def credential(tenant_id: str | None = None, subscription_id: str | None = None) -> AzureCliCredential:

@@ -1,6 +1,7 @@
 """T01/T02/T05/T08 AWS adapters with botocore Stubber (no network)."""
 
 import io
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -301,3 +302,94 @@ def test_target_session_validates_inputs_before_any_call(monkeypatch):
         auth.target_session(_base(), "12345", "ExampleReadOnlyRole")
     with pytest.raises(ValidationError):
         auth.target_session(_base(), ACCT, "bad role name!")
+
+
+def test_interactive_login_does_not_inherit_std_handles(monkeypatch, tmp_path: Path):
+    """Regression: from a windowless GUI (pythonw / windowed EXE) inherited stdout is invalid and
+    `aws login` exited 120 right after printing; stdio must be detached and no console shown."""
+    import subprocess
+
+    from cloudlogpicker.providers import cli
+
+    seen: dict = {}
+
+    class FakePopen:
+        def __init__(self, argv, **kw):
+            seen["argv"], seen["kw"] = argv, kw
+            self.stdin = _RecordingStdin()
+            seen["stdin"] = self.stdin
+
+    monkeypatch.setattr(cli.subprocess, "Popen", FakePopen)
+    exe = tmp_path / "aws.exe"
+    cli.start_interactive(exe, ["login", "--profile", "example"])
+    kw = seen["kw"]
+    assert seen["argv"] == [str(exe), "login", "--profile", "example"]
+    # Not DEVNULL: on Windows NUL reports isatty() True, so CLIs (az 2.61+) show prompts and then
+    # fail with EOFError. A pipe closed at once is non-interactive and any prompt gets EOF.
+    assert kw["stdin"] is subprocess.PIPE
+    assert seen["stdin"].written == b"" and seen["stdin"].closed
+    assert kw.get("env") is None
+    assert kw["stdout"] is subprocess.DEVNULL
+    assert kw["stderr"] is subprocess.DEVNULL
+    assert kw.get("shell", False) is False
+    if sys.platform == "win32":
+        assert kw["creationflags"] & subprocess.CREATE_NO_WINDOW
+
+
+class _RecordingStdin(io.BytesIO):
+    written = b""
+
+    def close(self) -> None:
+        self.written = self.getvalue()
+        super().close()
+
+
+def test_interactive_answer_is_written_to_stdin_then_closed(monkeypatch, tmp_path: Path):
+    import subprocess
+
+    from cloudlogpicker.providers import cli
+
+    procs: list = []
+
+    class FakePopen:
+        def __init__(self, argv, **kw):
+            self.kw = kw
+            self.stdin = _RecordingStdin() if kw["stdin"] is subprocess.PIPE else None
+            procs.append(self)
+
+    monkeypatch.setattr(cli.subprocess, "Popen", FakePopen)
+    cli.start_interactive(tmp_path / "aws.exe", ["login"], answer="y\n")
+    p = procs[-1]
+    assert p.kw["stdin"] is subprocess.PIPE
+    assert p.kw["stdout"] is subprocess.DEVNULL and p.kw["stderr"] is subprocess.DEVNULL
+    assert p.stdin.written == b"y\n" and p.stdin.closed
+
+
+def test_aws_login_always_confirms_overwrite_of_existing_session(monkeypatch, tmp_path: Path):
+    """User decision (2026-12-11): pressing Login means overwrite the profile's existing login session.
+    Without an answer `aws login` hit EOF at its (y/n) prompt and exited 255 after browser auth."""
+    calls: list = []
+    monkeypatch.setattr(auth, "start_interactive", lambda exe, args, answer=None: calls.append((args, answer)))
+    status = auth.CliStatus(tmp_path / "aws.exe", (2, 32, 7))
+    auth.launch_login(status, "example")
+    assert calls == [(["login", "--profile", "example"], "y\n")]
+
+
+def test_interactive_env_overrides_apply_to_child_only(monkeypatch, tmp_path: Path):
+    import os
+
+    from cloudlogpicker.providers import cli
+
+    seen: dict = {}
+
+    class FakePopen:
+        def __init__(self, argv, **kw):
+            seen.update(kw)
+            self.stdin = _RecordingStdin()
+
+    monkeypatch.setattr(cli.subprocess, "Popen", FakePopen)
+    monkeypatch.setenv("CLP_TEST_KEEP", "1")
+    cli.start_interactive(tmp_path / "az.cmd", ["login"], env={"AZURE_CORE_LOGIN_EXPERIENCE_V2": "off"})
+    assert seen["env"]["AZURE_CORE_LOGIN_EXPERIENCE_V2"] == "off"
+    assert seen["env"]["CLP_TEST_KEEP"] == "1"  # inherits the rest of the environment
+    assert "AZURE_CORE_LOGIN_EXPERIENCE_V2" not in os.environ

@@ -62,7 +62,10 @@ def list_profiles(session_factory: Callable[[], Any] = boto3.Session) -> list[st
 def launch_login(status: CliStatus, profile: str) -> Any:
     if not status.ok or status.path is None:
         raise CloudLogPickerError("AWS CLI unavailable", code=status.error or ErrorCode.CLI_NOT_FOUND)
-    return start_interactive(status.path, ["login", "--profile", validate_profile_name(profile)])
+    # User decision (2026-12-11): pressing Login means "use the new browser session", so the CLI's
+    # "profile is already configured to use session X, overwrite? (y/n)" prompt is answered "y".
+    # A session in a different account is still rejected later by the GetCallerIdentity check.
+    return start_interactive(status.path, ["login", "--profile", validate_profile_name(profile)], answer="y\n")
 
 
 def base_session(profile: str) -> boto3.Session:

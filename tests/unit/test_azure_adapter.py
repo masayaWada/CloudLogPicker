@@ -117,3 +117,23 @@ def test_manual_browse_finds_targets_including_deleted():
     )
     t = azure_targets(store)
     assert len(t) == 2 and any(x.endswith("/DELETED") for x in t)
+
+
+def test_az_login_skips_cli_subscription_selector(monkeypatch, tmp_path):
+    """Regression (2026-12-11): az 2.64 asked "Select a subscription and tenant" after sign-in and,
+    with no console input, exited 1 (EOFError), shown as a login failure. The app selects the
+    subscription itself, so the CLI selector is turned off for this child process only."""
+    from cloudlogpicker.providers.azure import auth
+
+    calls: list = []
+    monkeypatch.setattr(
+        auth, "start_interactive", lambda exe, args, answer=None, env=None: calls.append((args, answer, env))
+    )
+    status = auth.AzCliStatus(tmp_path / "az.cmd", (2, 64, 0))
+    auth.launch_login(status)
+    auth.launch_login(status, "00000000-0000-4000-8000-000000000001")
+    env = {"AZURE_CORE_LOGIN_EXPERIENCE_V2": "off"}
+    assert calls == [
+        (["login"], None, env),
+        (["login", "--tenant", "00000000-0000-4000-8000-000000000001"], None, env),
+    ]
