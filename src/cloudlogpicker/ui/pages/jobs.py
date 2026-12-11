@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -21,7 +22,7 @@ from PySide6.QtWidgets import (
 )
 
 from cloudlogpicker.application.runner import Preflight
-from cloudlogpicker.domain.errors import CloudLogPickerError
+from cloudlogpicker.domain.errors import CloudLogPickerError, ErrorCode
 from cloudlogpicker.domain.models import JobState
 from cloudlogpicker.domain.timeutil import utc_to_jst
 from cloudlogpicker.storage.repository import JobRecord
@@ -30,6 +31,8 @@ from cloudlogpicker.ui.i18n import format_bytes, format_duration
 from cloudlogpicker.ui.pages.common import fill_row, fit_columns, show_error, title
 
 STAGES = ["DISCOVERING", "PREFLIGHT", "DOWNLOADING", "RECONCILING", "PROCESSING", "VERIFYING"]
+
+log = logging.getLogger(__name__)
 
 
 class JobsPage(QWidget):
@@ -226,6 +229,9 @@ class JobsPage(QWidget):
             fn(jid)
         except CloudLogPickerError as e:
             show_error(self, self.ctl.i18n, e)
+        except Exception as e:  # never fail silently: a windowless GUI has no stderr
+            log.warning("job_action_failed", extra={"error_type": type(e).__name__})
+            show_error(self, self.ctl.i18n, CloudLogPickerError(type(e).__name__, code=ErrorCode.UNKNOWN))
         self.reload()
 
     def _cancel(self) -> None:

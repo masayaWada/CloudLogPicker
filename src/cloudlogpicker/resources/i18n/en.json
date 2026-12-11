@@ -79,6 +79,7 @@
  "error.UNKNOWN": "Unknown error",
  "error.UNSAFE_PATH": "Unsafe path",
  "error.UNSUPPORTED_DESTINATION": "Unsupported destination",
+ "error.WORKSPACE_DELETE_FAILED": "Could not delete the job workspace. Make sure OneDrive sync or another app is not using the folder, then try again",
  "field.aws_account": "Target account (12 digits)",
  "field.aws_profile": "AWS profile",
  "field.cloud": "Cloud",

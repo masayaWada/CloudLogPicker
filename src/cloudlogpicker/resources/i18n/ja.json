@@ -79,6 +79,7 @@
  "error.UNKNOWN": "不明なエラー",
  "error.UNSAFE_PATH": "安全でないパスです",
  "error.UNSUPPORTED_DESTINATION": "非対応の出力先です",
+ "error.WORKSPACE_DELETE_FAILED": "作業領域を削除できませんでした。OneDrive の同期や他のアプリがフォルダを使用中でないか確認して、もう一度お試しください",
  "field.aws_account": "対象アカウント（12桁）",
  "field.aws_profile": "AWSプロファイル",
  "field.cloud": "クラウド",

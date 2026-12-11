@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import os
 import shutil
+import stat
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
-from cloudlogpicker.domain.errors import UnsafePathError
+from cloudlogpicker.domain.errors import UnsafePathError, WorkspaceDeleteError
 from cloudlogpicker.services.naming import ensure_within
 
 MARKER = ".cloudlogpicker-job"
@@ -60,8 +64,35 @@ class Workspace:
             raise UnsafePathError("workspace marker missing; refusing to delete")
         if self.path.is_symlink():
             raise UnsafePathError("workspace is a link; refusing to delete")
-        shutil.rmtree(self.path)
+        try:
+            shutil.rmtree(self.path, onexc=_retry_writable(self.path))
+        except OSError as exc:
+            raise WorkspaceDeleteError(type(exc).__name__) from exc
         try:
             self.root.rmdir()  # only if empty
         except OSError:
             pass
+
+
+def _retry_writable(top: Path) -> Callable[[Callable[..., Any], str, BaseException], None]:
+    """rmtree hook: on PermissionError clear the read-only attribute (OneDrive marks synced folders
+    read-only on Windows) of the item and of its parent folder, then retry once. Attributes are only
+    changed inside ``top`` (the job workspace); any other failure propagates."""
+    root = os.path.normcase(os.path.abspath(top))
+
+    def inside(p: str) -> bool:
+        q = os.path.normcase(os.path.abspath(p))
+        return q == root or q.startswith(root + os.sep)
+
+    def hook(func: Callable[..., Any], path: str, exc: BaseException) -> None:
+        if not isinstance(exc, PermissionError):
+            raise exc
+        for target in (path, os.path.dirname(path)):
+            if inside(target):
+                try:
+                    os.chmod(target, stat.S_IREAD | stat.S_IWRITE | stat.S_IEXEC)
+                except OSError:
+                    pass
+        func(path)
+
+    return hook

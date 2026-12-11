@@ -199,3 +199,20 @@ def test_jst_timestamp_keeps_unparseable_values_visible():
     assert format_jst_timestamp("2026-12-09T15:00:00+00:00") == "2026/12/10 00:00"
     assert format_jst_timestamp("garbage") == "garbage"  # never hide data
     assert format_jst_timestamp("2026-12-09T15:00:00") == "2026-12-09T15:00:00"  # naive: no guessing
+
+
+def test_unexpected_error_in_job_action_is_shown_not_swallowed(win, qtbot, tmp_path, monkeypatch):
+    """Regression: a non-domain exception in a button handler vanished under pythonw (no stderr)."""
+    jid = _completed_job(win, tmp_path)
+    win.ctl.repo.set_state(jid, JobState.PAUSED, reason="user")
+    win.jobs.select(jid)
+    shown: list = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: shown.append(a[2]))
+
+    def boom(job_id):
+        raise OSError(5, "denied")
+
+    monkeypatch.setattr(win.ctl.manager, "cancel", boom)
+    win.jobs.cancel_btn.click()
+    assert len(shown) == 1
+    assert win.ctl.i18n.tr("error.UNKNOWN") in shown[0]

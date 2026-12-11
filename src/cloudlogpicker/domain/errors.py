@@ -36,6 +36,7 @@ class ErrorCode(StrEnum):
     OUTPUT_EXISTS = "OUTPUT_EXISTS"
     CANCELED = "CANCELED"
     SOURCE_STILL_CHANGING = "SOURCE_STILL_CHANGING"
+    WORKSPACE_DELETE_FAILED = "WORKSPACE_DELETE_FAILED"
 
 
 #: Errors for which automatic retry with backoff is appropriate.
@@ -88,6 +89,10 @@ class DiskFullError(CloudLogPickerError):
 
 class UnsafePathError(CloudLogPickerError):
     code = ErrorCode.UNSAFE_PATH
+
+
+class WorkspaceDeleteError(CloudLogPickerError):
+    code = ErrorCode.WORKSPACE_DELETE_FAILED
 
 
 class ProcessingError(CloudLogPickerError):

@@ -390,3 +390,75 @@ def test_long_hive_keys_with_prefix_complete_and_keep_key_in_zip(tmp_path, repo,
     assert runner(repo, store).run(jid, CancelToken()) is JobState.COMPLETED
     with zipfile.ZipFile(Path(spec.output_dir) / "result.zip") as zf:
         assert zf.read(key) == data
+
+
+def test_cancel_paused_job_with_read_only_workspace(tmp_path, repo, store):
+    """Regression (2026-12-11): OneDrive marked the workspace folder read-only; cancel of a
+    recovered/paused job failed silently and the job stayed PAUSED."""
+    import os
+    import stat
+
+    from cloudlogpicker.services.workspace import MARKER, Workspace
+
+    spec = make_spec(tmp_path)
+    jid = repo.create(spec)
+    ws = Workspace(Path(spec.workspace_root), jid)
+    ws.create()
+    repo.set_state(jid, JobState.PAUSED, reason="recovered")
+    os.chmod(ws.path / MARKER, stat.S_IREAD)
+    os.chmod(ws.path, stat.S_IREAD)
+    JobManager(repo, runner(repo, store)).cancel(jid)
+    assert repo.get(jid).state is JobState.CANCELED
+    assert not ws.path.exists()
+
+
+def test_cancel_keeps_job_and_reports_when_workspace_cannot_be_deleted(tmp_path, repo, store, monkeypatch):
+    from cloudlogpicker.domain.errors import WorkspaceDeleteError
+    from cloudlogpicker.services.workspace import Workspace
+
+    spec = make_spec(tmp_path)
+    jid = repo.create(spec)
+    Workspace(Path(spec.workspace_root), jid).create()
+    repo.set_state(jid, JobState.PAUSED, reason="user")
+
+    def locked(*a, **k):
+        raise PermissionError(13, "in use")
+
+    monkeypatch.setattr("cloudlogpicker.services.workspace.shutil.rmtree", locked)
+    with pytest.raises(WorkspaceDeleteError):
+        JobManager(repo, runner(repo, store)).cancel(jid)
+    assert repo.get(jid).state is JobState.PAUSED  # unchanged, so the user can retry
+
+
+def test_running_cancel_still_ends_canceled_when_workspace_cannot_be_deleted(tmp_path, repo, store, monkeypatch):
+    fill_vpc(store)
+    spec = make_spec(tmp_path)
+    jid = repo.create(spec)
+    tok = CancelToken()
+    orig = store.download
+
+    def download(obj, dest, on_bytes, cancel):
+        tok.set("cancel")
+        return orig(obj, dest, on_bytes, cancel)
+
+    store.download = download  # type: ignore[method-assign]
+
+    def locked(*a, **k):
+        raise PermissionError(13, "in use")
+
+    monkeypatch.setattr("cloudlogpicker.services.workspace.shutil.rmtree", locked)
+    assert runner(repo, store).run(jid, tok) is JobState.CANCELED
+    rec = repo.get(jid)
+    assert rec.error_code == ErrorCode.WORKSPACE_DELETE_FAILED.value  # leftover is visible, not silent
+
+
+def test_completed_job_stays_completed_when_workspace_cleanup_fails(tmp_path, repo, store, monkeypatch):
+    fill_vpc(store)
+    spec = make_spec(tmp_path)
+    jid = repo.create(spec)
+
+    def locked(*a, **k):
+        raise PermissionError(13, "in use")
+
+    monkeypatch.setattr("cloudlogpicker.services.workspace.shutil.rmtree", locked)
+    assert runner(repo, store).run(jid, CancelToken()) is JobState.COMPLETED

@@ -22,6 +22,7 @@ from cloudlogpicker.domain.errors import (
     DiskFullError,
     ErrorCode,
     SourceChangedError,
+    WorkspaceDeleteError,
 )
 from cloudlogpicker.domain.models import JobSpec, JobState, ObjectState, OutputMode, can_transition
 from cloudlogpicker.domain.timeutil import SearchWindow, search_window
@@ -167,11 +168,22 @@ class JobRunner:
             self._state(job_id, JobState.FAILED, error_code=ErrorCode.UNKNOWN.value)
             return JobState.FAILED
 
+    @staticmethod
+    def _cleanup(ws: Workspace) -> bool:
+        """Delete the job workspace after the outcome is decided; failure never changes the outcome."""
+        try:
+            ws.delete()
+        except WorkspaceDeleteError as exc:
+            log.warning("workspace_cleanup_failed", extra={"error_type": exc.safe_message})
+            return False
+        return True
+
     def _handle_cancel(self, job_id: str, ws: Workspace, cancel: CancelToken) -> JobState:
         if cancel.reason == "cancel":
             # Worker threads are joined before we get here (executor context exits first).
-            ws.delete()
-            self._state(job_id, JobState.CANCELED, reason="user")
+            # The job is canceled either way; a leftover workspace is reported, not hidden.
+            code = None if self._cleanup(ws) else ErrorCode.WORKSPACE_DELETE_FAILED.value
+            self._state(job_id, JobState.CANCELED, reason="user", error_code=code)
             return JobState.CANCELED
         reason = cancel.reason if cancel.reason in ("user", "shutdown", "auth", "disk") else "user"
         self._state(job_id, JobState.PAUSED, reason=reason)
@@ -193,7 +205,7 @@ class JobRunner:
             if not found:
                 self._state(job, JobState.NO_OBJECTS)
                 self._write_empty_manifest(job.job_id, window, "NO_OBJECTS")
-                ws.delete()
+                self._cleanup(ws)
                 return JobState.NO_OBJECTS
         else:
             self._verify_local(job.job_id)
@@ -480,7 +492,7 @@ class JobRunner:
         if total and elapsed:
             self.repo.add_perf_sample(spec.provider.value, spec.log_type.value, "process", total, len(objs), elapsed)
         if state in (JobState.COMPLETED, JobState.NO_RECORDS):
-            ws.delete()
+            self._cleanup(ws)
         return state
 
     def _raw_zip(self, job_id, out_dir, inputs, window, cancel, on_progress) -> JobState:  # type: ignore[no-untyped-def]
