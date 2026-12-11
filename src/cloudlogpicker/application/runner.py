@@ -325,7 +325,7 @@ class JobRunner:
     def _download_one(
         self, job_id: str, ws: Workspace, store: ObjectStore, o: ObjectRecord, cancel: CancelToken, reserve: int
     ) -> int:
-        final = ws.object_path(o.object_id, o.key)
+        final = ws.object_path(o.object_id)
         part = ws.part_path(final)
         attempt = 0
         max_retries = self.repo.get(job_id).spec.max_retries

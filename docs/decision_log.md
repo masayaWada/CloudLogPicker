@@ -32,3 +32,6 @@
 | 2026-12-10 | 一覧表は列幅を内容に合わせ（最大 360px、最終列は伸縮）、全セルに全文ツールチップ。履歴の終了日時は JST 表示 | 期間・ログ種別が省略され全文を確認できなかった。他画面の JST 表記と統一（Windows 目視で発見） |
 | 2026-12-10 | サイドバーと表の選択表示をスタイルシートで統一（フォーカス枠・Windows 11 の選択インジケーターを無効化） | 文字が枠に接する・セルごとに縦線が出る見た目の不整合 |
 | 2026-12-10 | 著作権者名は "Wada Masaya"、更新確認の参照先は `masayaWada/CloudLogPicker` | ユーザー決定（著作権者名）。参照先は git リモートと一致。リポジトリは現在非公開のため、公開・Release 作成までは確認失敗の表示になる（起動は継続） |
+| 2026-12-11 | 決定 B の拡張：`aws login` の資格情報の GetCallerIdentity が対象アカウントと一致する場合は AssumeRole せずにそのセッションを使う（`DirectSession`、アカウント照合は継続。ロール名の設定は従来どおり必須） | ユーザー決定（2026-12-11）。実環境で `aws login` 自体が対象アカウントの対象ロールになる構成があり、同一ロールへの AssumeRole は信頼ポリシーで拒否された（AccessDenied）。資格情報は CLI プロファイルのみ（botocore が更新）で、独自保存しない |
+| 2026-12-11 | 作業領域のオブジェクト保存先を `objects/<object_id>.obj`（キー非依存の固定長）に変更 | キーをそのまま階層化していたため Windows MAX_PATH(260) を超え `FileNotFoundError`（`LongPathsEnabled=0` の Win11 Enterprise で再現）。ZIP エントリ名・manifest はキー、形式判定は内容で行うため出力は不変。信頼できないキーがローカルパスに入らなくなる |
+| 2026-12-11 | `map_aws_error` は既に変換済みの `CloudLogPickerError` をそのまま返す | AssumeRole 拒否（ACCESS_DENIED）が後続 API 呼び出し経由で再変換され UNKNOWN になっていた（実環境で発見） |

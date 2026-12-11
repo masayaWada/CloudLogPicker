@@ -6,7 +6,7 @@ import shutil
 from pathlib import Path
 
 from cloudlogpicker.domain.errors import UnsafePathError
-from cloudlogpicker.services.naming import ensure_within, safe_relative_path
+from cloudlogpicker.services.naming import ensure_within
 
 MARKER = ".cloudlogpicker-job"
 WORK_DIRNAME = ".cloudlogpicker-work"
@@ -27,11 +27,14 @@ class Workspace:
         self.objects_dir.mkdir(parents=True, exist_ok=True)
         (self.path / MARKER).write_text(self.job_id, encoding="utf-8")
 
-    def object_path(self, object_id: int, key: str) -> Path:
-        """Store each object under ``objects/<object_id>/<sanitized key>``; verified inside the workspace."""
-        rel = safe_relative_path(key)
-        p = self.objects_dir / str(object_id) / Path(*rel.parts)
-        # parent must exist for resolve() checks to be meaningful
+    def object_path(self, object_id: int) -> Path:
+        """Store each object as ``objects/<object_id>.obj``; verified inside the workspace.
+
+        The source key is deliberately not part of the local path: real keys are ~150-250 chars and
+        mirroring them exceeded Windows MAX_PATH (260) under ordinary output folders. The key is kept
+        in the DB and used for ZIP entry names / manifests; processors sniff content, not file names.
+        """
+        p = self.objects_dir / f"{int(object_id)}.obj"
         p.parent.mkdir(parents=True, exist_ok=True)
         ensure_within(self.objects_dir, p)
         return p

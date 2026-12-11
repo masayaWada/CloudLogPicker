@@ -242,3 +242,62 @@ def test_cli_status_versions():
     assert not auth.CliStatus(None, None).ok and auth.CliStatus(None, None).error is ErrorCode.CLI_NOT_FOUND
     assert auth.CliStatus(Path("/x"), (2, 31, 9)).error is ErrorCode.CLI_TOO_OLD
     assert auth.CliStatus(Path("/x"), (2, 32, 0)).ok
+
+
+def test_assume_role_denied_keeps_access_denied_code_through_verify():
+    """Regression: a denied AssumeRole surfaced from verify() was re-mapped to UNKNOWN."""
+    base = boto3.Session(aws_access_key_id="testing", aws_secret_access_key="testing", region_name="us-east-1")
+    s = auth.AssumedRoleSession(base, ACCT, "ExampleReadOnlyRole")
+    st = Stubber(s._sts)
+    st.add_client_error("assume_role", "AccessDenied", http_status_code=403)
+    with st, pytest.raises(AccessDeniedError) as ei:
+        s.verify()
+    assert ei.value.code is ErrorCode.ACCESS_DENIED
+
+
+def test_error_mapping_passes_through_already_mapped_errors():
+    original = AccessDeniedError("access denied (AccessDenied)")
+    assert map_aws_error(original) is original
+
+
+def _base() -> boto3.Session:
+    return boto3.Session(aws_access_key_id="testing", aws_secret_access_key="testing", region_name="us-east-1")
+
+
+def test_target_session_uses_base_directly_when_already_in_target_account(monkeypatch):
+    """aws login may already yield the target account's role; AssumeRole to itself is then denied."""
+    base = _base()
+    monkeypatch.setattr(auth, "caller_account", lambda sess: ACCT)
+    s = auth.target_session(base, ACCT, "ExampleReadOnlyRole")
+    assert isinstance(s, auth.DirectSession)
+    assert s.account_id == ACCT and s.session is base
+    s.verify()  # still checks the account (no AssumeRole call)
+
+
+def test_target_session_assumes_role_for_other_account(monkeypatch):
+    monkeypatch.setattr(auth, "caller_account", lambda sess: "210987654321")
+    s = auth.target_session(_base(), ACCT, "ExampleReadOnlyRole")
+    assert isinstance(s, auth.AssumedRoleSession)
+    assert s.role_arn == f"arn:aws:iam::{ACCT}:role/ExampleReadOnlyRole"
+
+
+def test_direct_session_verify_detects_account_change(monkeypatch):
+    monkeypatch.setattr(auth, "caller_account", lambda sess: ACCT)
+    s = auth.target_session(_base(), ACCT, "ExampleReadOnlyRole")
+    monkeypatch.setattr(auth, "caller_account", lambda sess: "210987654321")
+    from cloudlogpicker.domain.errors import CloudLogPickerError
+
+    with pytest.raises(CloudLogPickerError) as ei:
+        s.verify()
+    assert ei.value.code is ErrorCode.ACCOUNT_MISMATCH
+
+
+def test_target_session_validates_inputs_before_any_call(monkeypatch):
+    def boom(sess):
+        raise AssertionError("must not call STS")
+
+    monkeypatch.setattr(auth, "caller_account", boom)
+    with pytest.raises(ValidationError):
+        auth.target_session(_base(), "12345", "ExampleReadOnlyRole")
+    with pytest.raises(ValidationError):
+        auth.target_session(_base(), ACCT, "bad role name!")

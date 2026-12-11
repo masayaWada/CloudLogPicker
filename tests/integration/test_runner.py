@@ -365,3 +365,28 @@ def test_parallelism_bound(tmp_path, repo, store):
     jid = repo.create(make_spec(tmp_path, parallelism=2))
     assert runner(repo, store).run(jid, CancelToken()) is JobState.COMPLETED
     assert peak[0] <= 2
+
+
+def test_long_hive_keys_with_prefix_complete_and_keep_key_in_zip(tmp_path, repo, store):
+    """Regression: local workspace paths used to mirror the key and exceeded Windows MAX_PATH (260)."""
+    from dataclasses import replace
+
+    from cloudlogpicker.domain.models import Destination, Provider, SourceSelector
+
+    prefix = "org-wide/network/flow-logs/production-like/"
+    ts = utc(2026, 12, 1, 1, 30)
+    key = (
+        f"{prefix}AWSLogs/aws-account-id=123456789012/aws-service=vpcflowlogs/aws-region=ap-northeast-1/"
+        f"year=2026/month=12/day=01/hour=01/"
+        f"123456789012_vpcflowlogs_ap-northeast-1_fl-0123456789abcdef0_{ts:%Y%m%dT%H%MZ}_abcd1234.log.gz"
+    )
+    data = vpc_gz([vpc_line(int(ts.timestamp()), int(ts.timestamp()) + 60)])
+    store.put(key, data)
+    spec = replace(
+        make_spec(tmp_path, selector=SourceSelector(aws_account_id="123456789012", regions=("ap-northeast-1",))),
+        destination=Destination(Provider.AWS, "example-log-bucket", "", prefix),
+    )
+    jid = repo.create(spec)
+    assert runner(repo, store).run(jid, CancelToken()) is JobState.COMPLETED
+    with zipfile.ZipFile(Path(spec.output_dir) / "result.zip") as zf:
+        assert zf.read(key) == data

@@ -50,6 +50,9 @@ _NOTFOUND = {"NoSuchKey", "NoSuchBucket", "WAFNonexistentItemException", "NotFou
 
 def map_aws_error(exc: BaseException) -> CloudLogPickerError:
     """Map SDK exceptions to stable codes; messages never include request details."""
+    if isinstance(exc, CloudLogPickerError):
+        # Already mapped (e.g. raised from the AssumeRole refresh callback inside a later API call).
+        return exc
     if isinstance(exc, NoCredentialsError | TokenRetrievalError):
         return AuthError("credentials unavailable")
     if isinstance(exc, ClientError):

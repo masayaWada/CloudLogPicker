@@ -17,13 +17,13 @@ class CloudStoreFactory:
         self._azure: dict[tuple[str, str], Any] = {}
 
     def aws_session(self, profile: str, account_id: str, role_name: str) -> Any:
-        from cloudlogpicker.providers.aws.auth import AssumedRoleSession, base_session
+        from cloudlogpicker.providers.aws.auth import base_session, target_session
 
         key = (profile, account_id, role_name)
         with self._lock:
             sess = self._aws.get(key)
             if sess is None:
-                sess = AssumedRoleSession(base_session(profile), account_id, role_name)
+                sess = target_session(base_session(profile), account_id, role_name)
                 sess.verify()
                 self._aws[key] = sess
             return sess

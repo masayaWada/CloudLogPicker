@@ -126,3 +126,38 @@ class AssumedRoleSession:
         cfg = Config(retries={"mode": "standard", "max_attempts": 3}, max_pool_connections=max_pool)
         session: Any = self.session
         return session.client(service, region_name=region, config=cfg)
+
+
+class DirectSession:
+    """The ``aws login`` session is already in the target account: use it without AssumeRole.
+
+    Extension of decision B (2026-12-11, user-approved): when the login itself yields the target
+    account's role, AssumeRole to the same role is denied by typical trust policies. Credentials
+    still come only from the CLI profile (refreshed by botocore), and the account is verified.
+    """
+
+    def __init__(self, base: boto3.Session, account_id: str, region: str | None = None) -> None:
+        self.account_id = validate_account_id(account_id)
+        self._base = base
+        self._region = region or base.region_name
+        self.session = base
+
+    def verify(self) -> None:
+        if caller_account(self.session) != self.account_id:
+            raise CloudLogPickerError("base account no longer matches target", code=ErrorCode.ACCOUNT_MISMATCH)
+
+    def client(self, service: str, region: str | None = None, max_pool: int = 10) -> Any:
+        cfg = Config(retries={"mode": "standard", "max_attempts": 3}, max_pool_connections=max_pool)
+        session: Any = self.session
+        return session.client(service, region_name=region or self._region, config=cfg)
+
+
+def target_session(
+    base: boto3.Session, account_id: str, role_name: str, region: str | None = None
+) -> AssumedRoleSession | DirectSession:
+    """Session for the target account: direct if the login is already there, else AssumeRole."""
+    account_id = validate_account_id(account_id)
+    validate_role_name(role_name)
+    if caller_account(base) == account_id:
+        return DirectSession(base, account_id, region)
+    return AssumedRoleSession(base, account_id, role_name, region)

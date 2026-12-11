@@ -24,7 +24,7 @@ CloudLogPicker は、AWS S3・Azure Blob Storage に保存済みの WAF/ネッ�
 
 ## 主な動作
 
-- **認証**：AWS CLI `aws login` のプロファイルから、12桁の対象アカウントへ STS AssumeRole（共通ロール名は環境設定）。
+- **認証**：AWS CLI `aws login` のプロファイルから、12桁の対象アカウントへ STS AssumeRole（共通ロール名は環境設定）。ログインした資格情報がすでに対象アカウントのものなら、AssumeRole せずそのまま使います（アカウント番号は照合）。
   Azure は `az login` と明示的な `AzureCliCredential`。アプリは認証情報・キー・トークン・SAS を保存しません。
 - **保存先**：現在のログ出力設定からの自動特定、または手動選択（過去・削除済み設定のパスにも対応）。1ジョブ1保存先。
 - **期間**：JST 入力・内部 UTC・`[開始, 終了)`。前後各1保存単位（AWS 5分 / Azure 1時間）を固定で追加探索します。

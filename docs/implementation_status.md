@@ -1,6 +1,6 @@
-# 実装状況・要件/テスト対応表（2026-12-10 更新）
+# 実装状況・要件/テスト対応表（2026-12-11 更新）
 
-開発環境：macOS（Python 3.12.15）で初期実装、2026-12-10 から Windows 11 Home x64（開発機、Python 3.12.13、uv 0.13.5）でも検証。**実クラウドでの検証は未実施。**
+開発環境：macOS（Python 3.12.15）で初期実装、2026-12-10 から Windows 11 Home x64（開発機、Python 3.12.13、uv 0.13.5）でも検証。**実クラウドでの検証は 2026-12-11 に AWS VPC フローログ（L01、S3・テキスト形式）のみ実施（下記）。WAF・Azure は未実施。**
 凡例：✅ 実装＋自動テスト（合成データ/mock、macOS上） / 🟡 実装済みだが自動テストが部分的・要実機確認 / ⬜ 未実装 / 🔎 要検証（公式仕様・実データ・実機）
 
 ## 実行したコマンドと結果（macOS）
@@ -26,12 +26,28 @@
 | 画面目視（Windows platform プラグインで `grab()`、デモモード・一時データ） | 全 6 画面 × 日英 × ライト/ダーク（100%）、日本語 150%・英語 125%、デモジョブ完了後のジョブ/履歴。文字欠け・重なりなし。完了時のトレイ通知（Windows 通知）表示を確認 |
 | 目視で見つけて修正 | ① ジョブ/履歴の表が固定列幅で期間・ログ種別が省略表示（全文を見る手段なし）→ 内容に合わせ最大 360px、セルにツールチップ。② 履歴の終了日時が UTC の ISO 生文字列 → JST `YYYY/MM/DD HH:MM`（解析不能値はそのまま表示）。③ サイドバー選択項目の白いフォーカス枠 → 除去。④ 表の選択セルごとの紫の縦線（Windows 11 スタイル）→ 選択行を青で塗る。①② は自動テストあり。最終列が伸びない現象はジョブ実行中の再描画でのみ再現し、自動テストでは再現できず画面で確認 |
 
+## 実環境検証（AWS VPC フローログ、2026-12-11、Windows 11 Enterprise x64）
+
+本人が許可した検証環境で、`uv run` 相当の venv（Python 3.12.13）から GUI と同じアプリ層（`LiveDiscoveryService`・`CloudStoreFactory`・`JobRunner`）を検証スクリプトで呼び出した。読み取り系 API のみ使用。識別子は記録しない。EXE・GUI 操作での実環境確認は未実施。
+
+| 項目 | 結果 |
+|---|---|
+| CLI 検出 | AWS CLI 2.32.7、最小版数判定 OK |
+| `aws login` 資格情報 | boto3（venv、CRT 同梱）で読み取り可（credential method `login`）。凍結 EXE での確認は未実施 |
+| 接続先切替 | `aws login` 自体が対象アカウントの対象ロールで、同一ロールへの AssumeRole は AccessDenied → ユーザー決定で `DirectSession`（同一アカウントなら AssumeRole 省略、照合は継続）を追加し接続成功。別アカウントへの AssumeRole の実動作は未確認 |
+| 自動特定（F04） | DescribeFlowLogs で 2 件：S3 宛て（plain-text、非 Hive、集約 60 秒、既定 14 項目）は対応、CloudWatch Logs 宛ては `unsupported_destination_type` と表示 |
+| 手動選択（F05） | ListBuckets、バケットリージョン取得、プレフィックス配下のリージョン探索（1 件）OK |
+| 事前確認（F08–F10） | 25 時間指定：602 オブジェクト・約 2.5MB、容量 OK、警告なし。探索窓は前後 1 単位（5 分）拡張 |
+| RAW ZIP（F07/F15） | COMPLETED（約 23 秒）。603 エントリ（+manifest）、CRC OK、各エントリ SHA-256 が manifest と一致、`.sha256` 一致、工程 DISCOVERING→PREFLIGHT→DOWNLOADING→RECONCILING→PROCESSING→VERIFYING→COMPLETED |
+| 統合出力（F07） | COMPLETED（約 22 秒）。273,107 → 271,942 レコード、解析エラー 0。アプリを使わない独立スクリプトで RAW ZIP から `start < E and end >= S` を再計算し、行のバイト列が完全一致・期間外 0・ヘッダー一致 |
+| 実環境で見つけて修正 | ① 作業領域がキーを階層化し MAX_PATH 超過（`LongPathsEnabled=0` で全件失敗）→ `objects/<id>.obj`。② AssumeRole 拒否が UNKNOWN と表示 → ACCESS_DENIED を保持。いずれも回帰テスト追加（151 passed） |
+
 ## 機能要件
 
 | ID | 状況 | 実装 | テスト |
 |---|---|---|---|
 | F01 起動・認証 | 🟡 | `providers/cli.py`, `providers/aws/auth.py`, `providers/azure/auth.py`, `ui/pages/auth.py` | test_aws_adapter（CLI検出/バージョン/引数検証）。実CLI・ブラウザログインは🔎 |
-| F02 AWS切替 | 🟡 | `AssumedRoleSession`（12桁検証、AssumeRole、GetCallerIdentity照合、期限前更新） | Stubber で AssumeRole/期限切れ/不一致。🔎 `aws login` 資格情報＋CRTの実動作、CA継承 |
+| F02 AWS切替 | 🟡 | `target_session`：別アカウントは `AssumedRoleSession`（12桁検証、AssumeRole、GetCallerIdentity照合、期限前更新）、同一アカウントは `DirectSession` | Stubber で AssumeRole/期限切れ/不一致/拒否コード、同一アカウント判定。実環境で同一アカウント接続を確認（2026-12-11）。🔎 別アカウント AssumeRole の実動作、CA継承 |
 | F03 Azure切替 | 🟡 | `AzureCliCredential(tenant_id, subscription)` 明示、サブスク一覧、対象RG/保存RG分離 | fake で別サブスク拒否。🔎 実CLI・複数テナント |
 | F04 自動保存先 | ✅/🔎 | `providers/aws/discovery.py`, `providers/azure/discovery.py` | 非対応出力先・未設定・別サブスク・カテゴリ無効を区別。🔎 実APIレスポンス |
 | F05 手動保存先 | ✅/🔎 | `application/browse.py`, `discovery_service.manual_targets_from_store` | 削除済み対象のパス選択。🔎 VNetの実パス |
@@ -62,7 +78,7 @@
 |---|---|---|
 | T01–T03 | 🟡 | mock のみ。実CLI/実認証は Windows 実機で要実施 |
 | T04 | ✅ | 別サブスク拒否（fake） |
-| T05–T06 | 🟡 | 6種の発見ロジックを fake/Stubber で検証。実環境未検証 |
+| T05–T06 | 🟡 | 6種の発見ロジックを fake/Stubber で検証。実環境は AWS VPC（自動・手動）のみ確認済み（2026-12-11） |
 | T07–T10 | ✅/🔎 | 合成 fixture。NSG v1/v2・VNet の実データ、AppGW/Front Door 派生SKU、Azure の JSON 形式（records か JSON Lines）は🔎 |
 | T11–T25 | ✅ | 合成データ・mock |
 | T26 | ✅ | キー欠損なし・言語/テーマ切替・表の全文表示（ツールチップ/列幅）・JST 表記を自動テスト。文字欠け・DPI は Windows で目視済み |
@@ -96,5 +112,5 @@
 
 1. ~~Windows でのビルド・self-test・GUI 起動・`uv run pytest`~~（2026-12-10 完了。上記参照）
 2. ~~画面の目視確認（日英・テーマ・DPI 125/150%）~~（2026-12-10 完了）。トレイ格納・復帰も EXE で確認済み。残り：EXE からの通知表示と送信元名（OS の通知が有効な状態で）、スクリーンリーダー。
-3. 本人が許可した検証環境で `aws login` / `az login` → 6種の自動特定・手動選択・取得（T01–T10）。
+3. 本人が許可した検証環境で `aws login` / `az login` → 6種の自動特定・手動選択・取得（T01–T10）。AWS VPC（テキスト形式）は 2026-12-11 に完了。残り：GUI/EXE での同手順、VPC Parquet・Hive、WAF、Azure 4 種、別アカウントへの AssumeRole。
 4. 実測値で容量倍率・速度初期値を更新、V-* の結果を decision_log に記録。

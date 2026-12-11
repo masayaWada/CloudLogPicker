@@ -26,7 +26,8 @@ period. It is **not** a log analytics tool, collection platform or web service.
 ## Key behavior
 
 - **Authentication**: AWS CLI `aws login` profile + STS AssumeRole into a 12-digit target account
-  (common role name in Settings). Azure CLI `az login` + explicit `AzureCliCredential`.
+  (common role name in Settings). If the login credentials already belong to the target account, they are used
+  directly without AssumeRole (the account number is still verified). Azure CLI `az login` + explicit `AzureCliCredential`.
   The app never stores credentials, keys, tokens or SAS.
 - **Destination**: automatic discovery from the current log configuration, or manual selection
   (also for old/deleted configurations). One destination per job.
